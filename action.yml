@@ -76,7 +76,7 @@ runs:
 
     - name: Set up Python
       if: steps.gate.outputs.skip != 'true' && inputs.setup-python == 'true'
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ inputs.python-version }}
 
