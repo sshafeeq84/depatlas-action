@@ -1,0 +1,112 @@
+name: "DepAtlas PR check"
+description: "Flag breaking changes and new cross-team dependencies in a pull request, using an org-wide service dependency graph."
+author: "sshafeeq84"
+branding:
+  icon: "git-pull-request"
+  color: "blue"
+
+inputs:
+  graph:
+    description: "Path to the org graph JSON (from `depatlas scan-all --export`). Ignored when graph-repo is set."
+    required: false
+    default: "org-graph.json"
+  graph-repo:
+    description: "OWNER/REPO whose release holds the graph. When set, the graph is downloaded from its latest release (or graph-release)."
+    required: false
+    default: ""
+  graph-release:
+    description: "Release tag to download the graph from. Default: the latest release."
+    required: false
+    default: "latest"
+  graph-asset:
+    description: "File name of the graph in the release. Match what your nightly job uploads."
+    required: false
+    default: "org-graph.json"
+  graph-token:
+    description: "Token that can read graph-repo's releases. Use a narrow, read-only token kept in a secret."
+    required: false
+    default: ""
+  base:
+    description: "Ref to compare against. Default: origin/<the pull request's base branch>."
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail the job for alerts at or above this severity: low, medium or high. Empty: report only, never fail."
+    required: false
+    default: "high"
+  service-path:
+    description: "The service's folder inside the checkout (for a monorepo). Default: the repository root."
+    required: false
+    default: "."
+  name:
+    description: "Name of this service in the graph. Default: inferred from the code (or GITHUB_REPOSITORY)."
+    required: false
+    default: ""
+  exclude:
+    description: "Path patterns to leave out of the scan, one per line (a .depatlasignore file is read too)."
+    required: false
+    default: ""
+  version:
+    description: "depatlas version to install from PyPI. Pin it."
+    required: false
+    default: "0.4.5"
+  python-version:
+    description: "Python version to set up."
+    required: false
+    default: "3.12"
+  setup-python:
+    description: "Set up Python with actions/setup-python. Set to 'false' if the job already has Python 3.10+."
+    required: false
+    default: "true"
+  skip-forks:
+    description: "Skip pull requests from forks (their runs have no access to secrets)."
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Decide whether to run
+      id: gate
+      shell: bash
+      env:
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        SKIP_FORKS: ${{ inputs.skip-forks }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/gate.sh"
+
+    - name: Set up Python
+      if: steps.gate.outputs.skip != 'true' && inputs.setup-python == 'true'
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install depatlas
+      if: steps.gate.outputs.skip != 'true'
+      shell: bash
+      env:
+        DEPATLAS_VERSION: ${{ inputs.version }}
+      run: |
+        python -m pip install --disable-pip-version-check "depatlas==${DEPATLAS_VERSION}"
+
+    - name: Download the org graph
+      id: graph
+      if: steps.gate.outputs.skip != 'true' && inputs.graph-repo != ''
+      shell: bash
+      env:
+        GRAPH_REPO: ${{ inputs.graph-repo }}
+        GRAPH_RELEASE: ${{ inputs.graph-release }}
+        GRAPH_ASSET: ${{ inputs.graph-asset }}
+        GRAPH_TOKEN: ${{ inputs.graph-token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/fetch-graph.sh"
+
+    - name: Check the change
+      if: steps.gate.outputs.skip != 'true'
+      shell: bash
+      env:
+        GRAPH: ${{ steps.graph.outputs.path || inputs.graph }}
+        BASE: ${{ inputs.base }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SERVICE_PATH: ${{ inputs.service-path }}
+        SERVICE_NAME: ${{ inputs.name }}
+        EXCLUDE: ${{ inputs.exclude }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/check.sh"

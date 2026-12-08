@@ -1,0 +1,64 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install depatlas and shellcheck
+        run: |
+          python -m pip install --disable-pip-version-check "depatlas==0.4.5" shellcheck-py
+      - name: Lint the scripts
+        run: shellcheck scripts/*.sh tests/*.sh
+      - name: Test the scripts
+        run: bash tests/run-tests.sh
+
+  # Runs the action itself (`uses: ./`) on a demo with a breaking change and
+  # checks that it fails the job, then on a harmless change and checks it passes.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the demo
+        run: |
+          python -m pip install --disable-pip-version-check "depatlas==0.4.5"
+          bash tests/make-demo.sh "$RUNNER_TEMP/demo"
+
+      - name: Action on a breaking change (should fail)
+        id: breaking
+        continue-on-error: true
+        uses: ./
+        with:
+          graph: ${{ runner.temp }}/demo/org-graph.json
+          base: main
+          service-path: ${{ runner.temp }}/demo/payments
+          setup-python: "false"
+      - name: Expect the failure
+        if: steps.breaking.outcome != 'failure'
+        run: |
+          echo "The action should have failed on the breaking change (outcome: ${{ steps.breaking.outcome }})"
+          exit 1
+
+      - name: Switch the demo to the harmless branch
+        run: git -C "$RUNNER_TEMP/demo/payments" checkout -q harmless
+      - name: Action on a harmless change (should pass)
+        uses: ./
+        with:
+          graph: ${{ runner.temp }}/demo/org-graph.json
+          base: main
+          service-path: ${{ runner.temp }}/demo/payments
+          setup-python: "false"
