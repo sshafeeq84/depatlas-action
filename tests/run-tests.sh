@@ -21,7 +21,7 @@ bash "$here/tests/make-demo.sh" "$tmp" || { echo "could not build the demo"; exi
 cd "$tmp/payments"
 
 run_check() { # runs scripts/check.sh with the given env assignments
-  env "$@" bash "$here/scripts/check.sh" > "$tmp/out.txt" 2>&1
+  env -u GITHUB_BASE_REF -u GITHUB_EVENT_NAME -u GITHUB_HEAD_REF "$@" bash "$here/scripts/check.sh" > "$tmp/out.txt" 2>&1
   return $?
 }
 
